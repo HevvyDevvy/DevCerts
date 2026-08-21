@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCerts — Dev Certificate & Key Generator</title>
+<link rel="manifest" href="./manifest.json" />
+<meta name="theme-color" content="#0b1210" />
+<link rel="apple-touch-icon" href="./icon-192.png" />
+<link rel="icon" href="./icon-192.png" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/forge/1.3.1/forge.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/openpgp/4.0.1/openpgp.min.js"></script>
+<style>
+  :root{
+    --bg:#0b1210; --panel:#101a17; --panel-2:#142019; --line:#22332c;
+    --text:#d8e6de; --dim:#7c9186; --amber:#e8a33d; --amber-dim:#6b5228;
+    --green:#4fae7a; --red:#d9634f; --blue:#5b9bd9;
+    --mono:'IBM Plex Mono','SFMono-Regular',Consolas,monospace;
+    --serif:'Source Serif 4',Georgia,serif;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:radial-gradient(circle at 15% 0%, #12201a 0%, transparent 45%), var(--bg);
+    color:var(--text); font-family:var(--mono); min-height:100vh; padding:28px 16px 80px;
+  }
+  .wrap{max-width:680px;margin:0 auto;}
+  .eyebrow{font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--amber);margin-bottom:6px;display:flex;align-items:center;gap:8px;}
+  .eyebrow::before{content:"";width:6px;height:6px;background:var(--amber);border-radius:50%;box-shadow:0 0 8px var(--amber);}
+  h1{font-family:var(--serif);font-weight:600;font-size:30px;line-height:1.1;margin:0 0 8px;color:#f2ede2;}
+  .sub{color:var(--dim);font-size:13px;line-height:1.6;margin-bottom:22px;max-width:58ch;}
+  .sub b{color:var(--text);font-weight:600;}
+
+  /* pipeline map */
+  .pipeline{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:26px;}
+  .pipe-step{
+    display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--dim);
+    border:1px solid var(--line);border-radius:20px;padding:5px 10px 5px 8px;background:var(--panel);
+  }
+  .pipe-step .n{color:var(--amber);font-weight:600;}
+  .pipe-step.active{color:var(--text);border-color:var(--green);}
+  .pipe-arrow{color:var(--line);align-self:center;font-size:11px;}
+
+  /* tabs */
+  .tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:24px;overflow-x:auto;}
+  .tab{
+    flex:1;min-width:110px;text-align:center;padding:11px 8px;font-size:11.5px;letter-spacing:.03em;
+    color:var(--dim);cursor:pointer;border-bottom:2px solid transparent;background:none;border-top:none;border-left:none;border-right:none;
+    font-family:var(--mono);white-space:nowrap;
+  }
+  .tab.active{color:var(--amber);border-bottom-color:var(--amber);}
+  .panel{display:none;}
+  .panel.active{display:block;}
+
+  .used-for{
+    font-size:12px;color:var(--dim);line-height:1.6;margin-bottom:20px;
+    border-left:2px solid var(--line);padding-left:12px;
+  }
+  .used-for b{color:var(--text);}
+
+  fieldset{border:none;padding:0;margin:0 0 20px;}
+  legend{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin-bottom:10px;padding:0;}
+  .field{margin-bottom:14px;}
+  label{display:block;font-size:12.5px;color:var(--text);margin-bottom:6px;}
+  label .hint{color:var(--dim);font-weight:400;}
+  input[type=text],input[type=password],input[type=number],input[type=email],select,textarea{
+    width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--text);
+    font-family:var(--mono);font-size:13px;padding:10px 12px;border-radius:3px;outline:none;transition:border-color .15s;
+  }
+  textarea{resize:vertical;min-height:70px;}
+  input:focus,select:focus,textarea:focus{border-color:var(--green);}
+  .row{display:flex;gap:12px;}
+  .row>.field{flex:1;}
+  .pw-wrap{position:relative;}
+  .pw-wrap button{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--dim);font-family:var(--mono);font-size:11px;cursor:pointer;}
+  .pw-wrap button:hover{color:var(--text);}
+  .toggle-row{display:flex;gap:8px;margin-bottom:16px;}
+  .toggle-opt{
+    flex:1;text-align:center;padding:9px;font-size:11.5px;border:1px solid var(--line);border-radius:3px;
+    cursor:pointer;color:var(--dim);background:var(--panel-2);
+  }
+  .toggle-opt.on{color:var(--green);border-color:var(--green);}
+
+  button.primary{
+    width:100%;background:var(--green);color:#0b1210;border:none;font-family:var(--mono);font-weight:600;
+    font-size:14px;padding:14px 18px;border-radius:3px;cursor:pointer;transition:filter .15s,transform .1s;
+  }
+  button.primary:hover{filter:brightness(1.08);}
+  button.primary:active{transform:scale(.99);}
+  button.primary:disabled{background:var(--line);color:var(--dim);cursor:not-allowed;}
+
+  .status{margin-top:14px;font-size:12.5px;line-height:1.7;color:var(--dim);border-left:2px solid var(--line);padding-left:12px;min-height:20px;white-space:pre-wrap;}
+  .status.ok{border-color:var(--green);color:var(--text);}
+  .status.err{border-color:var(--red);color:#f3b3a6;}
+
+  .result{margin-top:22px;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:18px;display:none;}
+  .result.show{display:block;}
+  .result .tag{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--green);margin-bottom:12px;display:block;}
+  .result dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:12px;margin:0 0 14px;}
+  .result dt{color:var(--dim);}
+  .result dd{margin:0;color:var(--text);word-break:break-all;}
+  .downloads{display:flex;flex-wrap:wrap;gap:8px;}
+  .dl-btn{
+    flex:1;min-width:130px;text-align:center;padding:10px 10px;border:1px solid var(--line);border-radius:3px;
+    color:var(--text);text-decoration:none;font-size:12px;background:var(--panel-2);transition:border-color .15s;
+  }
+  .dl-btn:hover{border-color:var(--amber);color:var(--amber);}
+  .platform-note{margin-top:12px;font-size:11px;color:var(--dim);line-height:1.6;}
+  .platform-note code{color:var(--blue);}
+
+  .notice{border:1px solid var(--amber-dim);background:#1a1409;color:#e8c98a;font-size:11.5px;line-height:1.6;padding:11px 13px;border-radius:4px;margin-bottom:18px;}
+  .notice b{color:var(--amber);}
+  footer{margin-top:40px;font-size:11px;color:var(--dim);line-height:1.7;}
+  footer a{color:var(--dim);}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="eyebrow">Local · Client-Side · Nothing Leaves This Tab</div>
+  <h1>DevCerts</h1>
+  <p class="sub">One tool for the certs and keypairs a project actually needs end to end — from your first commit to a live, HTTPS-served API. Everything is generated <b>in your browser</b>; private keys never touch a server.</p>
+
+  <div class="pipeline" id="pipeline">
+    <div class="pipe-step" data-tab="ssh"><span class="n">1</span>SSH — repo access</div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-step" data-tab="gpg"><span class="n">2</span>GPG — commit/release signing</div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-step" data-tab="pfx"><span class="n">3</span>Code signing — app build</div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-step" data-tab="tls"><span class="n">4</span>TLS/SSL — hosting</div>
+    <div class="pipe-arrow">→</div>
+    <div class="pipe-step" data-tab="jwt"><span class="n">5</span>JWT — service-to-service auth</div>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-tab="ssh">SSH</button>
+    <button class="tab" data-tab="gpg">GPG</button>
+    <button class="tab" data-tab="pfx">Code Sign</button>
+    <button class="tab" data-tab="tls">TLS/SSL</button>
+    <button class="tab" data-tab="jwt">JWT</button>
+  </div>
+
+  <!-- ============ SSH ============ -->
+  <div class="panel active" id="panel-ssh">
+    <p class="used-for"><b>Used for:</b> authenticating to GitHub/GitLab/servers over SSH — pushing to a repo, deploying to a box, connecting to CI runners. Works on Windows (via OpenSSH client, built into Win10+, or PuTTY), macOS, and Linux identically. Both algorithms below export the real <code>openssh-key-v1</code> private key format — the same thing <code>ssh-keygen</code> produces, not a plain PEM wrapper.</p>
+    <div class="toggle-row">
+      <div class="toggle-opt on" id="ssh-alg-rsa" data-alg="rsa">RSA</div>
+      <div class="toggle-opt" id="ssh-alg-ed25519" data-alg="ed25519">Ed25519</div>
+    </div>
+    <fieldset>
+      <legend>Identity</legend>
+      <div class="field">
+        <label>Comment <span class="hint">— shown in the .pub file, e.g. your email</span></label>
+        <input type="text" id="ssh-comment" placeholder="you@example.com" />
+      </div>
+      <div class="field" id="ssh-bits-field">
+        <label>Key size</label>
+        <select id="ssh-bits">
+          <option value="2048">RSA 2048</option>
+          <option value="4096" selected>RSA 4096</option>
+        </select>
+      </div>
+      <p class="platform-note" id="ssh-ed25519-note" style="display:none;margin-top:0;">Ed25519 is fixed at 256-bit by design — smaller keys, faster signing, and the default GitHub recommends today. Needs a browser with WebCrypto Ed25519 support (current Chrome, Safari, Firefox all have it).</p>
+    </fieldset>
+    <button class="primary" id="ssh-gen">Generate & Download</button>
+    <div class="status" id="ssh-status"></div>
+    <div class="result" id="ssh-result">
+      <span class="tag">Keypair ready</span>
+      <dl><dt>Fingerprint</dt><dd id="ssh-fp"></dd></dl>
+      <div class="downloads" id="ssh-downloads">
+        <a class="dl-btn" id="ssh-dl-priv" download="id_rsa">↓ private key</a>
+        <a class="dl-btn" id="ssh-dl-pub" download="id_rsa.pub">↓ public key</a>
+      </div>
+      <div class="platform-note">
+        Linux/macOS: <code>chmod 600</code> the private key file, drop both in <code>~/.ssh/</code>, add the public key to GitHub → Settings → SSH Keys.<br/>
+        Windows: put both in <code>%USERPROFILE%\.ssh\</code>; OpenSSH client (Win10+) reads this format natively. For PuTTY, run it through <code>puttygen</code> → "Load" → "Save private key" to get a <code>.ppk</code>.
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ GPG ============ -->
+  <div class="panel" id="panel-gpg">
+    <p class="used-for"><b>Used for:</b> signing git commits/tags (verified badge on GitHub), signing release tarballs, signing Debian/RPM packages. Cross-platform — GPG has native builds for Windows (Gpg4win), macOS (GPG Suite), and Linux (usually preinstalled).</p>
+    <fieldset>
+      <legend>Identity</legend>
+      <div class="row">
+        <div class="field"><label>Name</label><input type="text" id="gpg-name" placeholder="Your Name" /></div>
+        <div class="field"><label>Email</label><input type="email" id="gpg-email" placeholder="you@example.com" /></div>
+      </div>
+      <div class="field">
+        <label>Key size</label>
+        <select id="gpg-bits">
+          <option value="2048">RSA 2048</option>
+          <option value="4096" selected>RSA 4096</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Passphrase <span class="hint">— protects the private key at rest</span></label>
+        <div class="pw-wrap">
+          <input type="password" id="gpg-pw" placeholder="" />
+          <button type="button" data-toggle="gpg-pw">SHOW</button>
+        </div>
+      </div>
+    </fieldset>
+    <button class="primary" id="gpg-gen">Generate & Download</button>
+    <div class="status" id="gpg-status"></div>
+    <div class="result" id="gpg-result">
+      <span class="tag">Keypair ready</span>
+      <dl><dt>Key ID</dt><dd id="gpg-fp"></dd></dl>
+      <div class="downloads">
+        <a class="dl-btn" id="gpg-dl-priv" download="private-key.asc">↓ private-key.asc</a>
+        <a class="dl-btn" id="gpg-dl-pub" download="public-key.asc">↓ public-key.asc</a>
+      </div>
+      <div class="platform-note">
+        Import: <code>gpg --import private-key.asc</code> (same command on Win/macOS/Linux once GPG is installed). For git: <code>git config user.signingkey &lt;keyid&gt;</code> then <code>git config commit.gpgsign true</code>.
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ PFX / Code Signing ============ -->
+  <div class="panel" id="panel-pfx">
+    <p class="used-for"><b>Used for:</b> Windows Authenticode / AppX / MSIX signing (electron-builder, MSIX Packaging Tool), and Java jar signing. Self-signed certs satisfy build tooling and stores that re-sign on ingestion (e.g. Partner Center) but are <b>not trusted for direct/sideload distribution</b> without importing the public cert on the target machine. macOS app signing and iOS require an Apple Developer cert instead — Apple's own CA, not self-signable.</p>
+    <fieldset>
+      <legend>Identity</legend>
+      <div class="field">
+        <label>Common Name (CN) <span class="hint">— must exactly match build.appx.publisher</span></label>
+        <input type="text" id="pfx-cn" placeholder="BB6CF6A1-F89B-484C-85F4-1A7E35694B74" />
+      </div>
+      <div class="row">
+        <div class="field"><label>Organization <span class="hint">(optional)</span></label><input type="text" id="pfx-org" /></div>
+        <div class="field"><label>Country <span class="hint">(2-letter, optional)</span></label><input type="text" id="pfx-country" maxlength="2" placeholder="GB" /></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Key & validity</legend>
+      <div class="row">
+        <div class="field">
+          <label>Key size</label>
+          <select id="pfx-bits"><option value="2048" selected>RSA 2048</option><option value="3072">RSA 3072</option><option value="4096">RSA 4096</option></select>
+        </div>
+        <div class="field"><label>Valid for (years)</label><input type="number" id="pfx-years" value="5" min="1" max="20" /></div>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>PFX password</legend>
+      <div class="field">
+        <div class="pw-wrap">
+          <input type="password" id="pfx-pw" placeholder="Re-enter this as CSC_KEY_PASSWORD" />
+          <button type="button" data-toggle="pfx-pw">SHOW</button>
+        </div>
+      </div>
+    </fieldset>
+    <button class="primary" id="pfx-gen">Generate & Download</button>
+    <div class="status" id="pfx-status"></div>
+    <div class="result" id="pfx-result">
+      <span class="tag">Certificate issued</span>
+      <dl>
+        <dt>Subject</dt><dd id="pfx-subject"></dd>
+        <dt>Serial</dt><dd id="pfx-serial"></dd>
+        <dt>Valid</dt><dd id="pfx-valid"></dd>
+      </dl>
+      <div class="downloads">
+        <a class="dl-btn" id="pfx-dl-pfx" download="cert.pfx">↓ cert.pfx</a>
+        <a class="dl-btn" id="pfx-dl-b64" download="cert.pfx.base64.txt">↓ cert.pfx.base64.txt</a>
+      </div>
+      <div class="platform-note">CI: base64 file's contents → repo secret <code>CSC_LINK</code>; the password you entered → <code>CSC_KEY_PASSWORD</code>.</div>
+    </div>
+  </div>
+
+  <!-- ============ TLS/SSL ============ -->
+  <div class="panel" id="panel-tls">
+    <p class="used-for"><b>Used for:</b> HTTPS on your dev box, an internal service, or as a CSR to send to a real CA (Let's Encrypt, DigiCert) for a publicly-trusted cert. Same PEM cert/key pair works on nginx, Apache, Caddy, Node/Express, IIS — the web server doesn't care what OS generated it.</p>
+    <div class="toggle-row">
+      <div class="toggle-opt on" id="tls-mode-selfsigned" data-mode="self">Self-signed (local/dev)</div>
+      <div class="toggle-opt" id="tls-mode-csr" data-mode="csr">CSR (for a real CA)</div>
+    </div>
+    <fieldset>
+      <legend>Identity</legend>
+      <div class="field"><label>Common Name / domain</label><input type="text" id="tls-cn" placeholder="localhost or api.example.com" /></div>
+      <div class="field"><label>Subject Alt Names <span class="hint">— comma-separated DNS names/IPs, required by modern browsers</span></label><input type="text" id="tls-san" placeholder="localhost, 127.0.0.1, api.example.com" /></div>
+      <div class="row">
+        <div class="field"><label>Organization <span class="hint">(optional)</span></label><input type="text" id="tls-org" /></div>
+        <div class="field"><label>Country <span class="hint">(2-letter, optional)</span></label><input type="text" id="tls-country" maxlength="2" placeholder="GB" /></div>
+      </div>
+    </fieldset>
+    <fieldset id="tls-validity-field">
+      <legend>Key & validity</legend>
+      <div class="row">
+        <div class="field">
+          <label>Key size</label>
+          <select id="tls-bits"><option value="2048" selected>RSA 2048</option><option value="4096">RSA 4096</option></select>
+        </div>
+        <div class="field" id="tls-years-field"><label>Valid for (days)</label><input type="number" id="tls-days" value="825" min="1" max="3650" /></div>
+      </div>
+    </fieldset>
+    <button class="primary" id="tls-gen">Generate & Download</button>
+    <div class="status" id="tls-status"></div>
+    <div class="result" id="tls-result">
+      <span class="tag" id="tls-result-tag">Certificate issued</span>
+      <dl id="tls-dl-list"></dl>
+      <div class="downloads" id="tls-downloads"></div>
+      <div class="platform-note" id="tls-platform-note"></div>
+    </div>
+  </div>
+
+  <!-- ============ JWT ============ -->
+  <div class="panel" id="panel-jwt">
+    <p class="used-for"><b>Used for:</b> RS256/ES256 JWT signing between your backend and API consumers, or verifying tokens from an auth provider. No CA, no PKI — just a keypair you control. Works with jsonwebtoken (Node), PyJWT, jose, and most JWT libraries out of the box.</p>
+    <fieldset>
+      <legend>Key</legend>
+      <div class="field">
+        <label>Key size</label>
+        <select id="jwt-bits"><option value="2048" selected>RSA 2048</option><option value="4096">RSA 4096</option></select>
+      </div>
+    </fieldset>
+    <button class="primary" id="jwt-gen">Generate & Download</button>
+    <div class="status" id="jwt-status"></div>
+    <div class="result" id="jwt-result">
+      <span class="tag">Keypair ready</span>
+      <div class="downloads">
+        <a class="dl-btn" id="jwt-dl-priv" download="private.pem">↓ private.pem (PKCS#8)</a>
+        <a class="dl-btn" id="jwt-dl-pub" download="public.pem">↓ public.pem (SPKI)</a>
+      </div>
+      <div class="platform-note">Node (jsonwebtoken): <code>jwt.sign(payload, privatePem, {algorithm:'RS256'})</code>. Keep <code>private.pem</code> on the signing service only; <code>public.pem</code> is safe to distribute to verifiers.</div>
+    </div>
+  </div>
+
+  <div class="notice" style="margin-top:26px;">
+    <b>Reminder:</b> anything generated here is self-issued. It's exactly right for local dev, internal tooling, CI build signing, and pipeline plumbing — but a browser, phone, or OS will not trust it by default for public-facing traffic. For a publicly trusted TLS cert, use the CSR mode and send it to a real CA; for public app distribution, a store's re-signing (Partner Center, etc.) or a purchased cert is still what makes it trusted end-user side.
+  </div>
+
+  <footer>
+    Runs entirely client-side via <a href="https://github.com/digitalbazaar/forge" target="_blank" rel="noopener">node-forge</a> and <a href="https://github.com/openpgpjs/openpgpjs" target="_blank" rel="noopener">OpenPGP.js</a>. Reloading the page discards everything — there's no server-side copy of any key.
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+
+  // ---- tab switching ----
+  function activateTab(name){
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+    document.querySelectorAll('.panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + name));
+    document.querySelectorAll('.pipe-step').forEach(p => p.classList.toggle('active', p.dataset.tab === name));
+  }
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => activateTab(t.dataset.tab)));
+  document.querySelectorAll('.pipe-step').forEach(p => p.addEventListener('click', () => activateTab(p.dataset.tab)));
+
+  // ---- password show/hide (shared) ----
+  document.querySelectorAll('[data-toggle]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const input = $(btn.dataset.toggle);
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      btn.textContent = showing ? 'SHOW' : 'HIDE';
+    });
+  });
+
+  function setStatus(id, msg, kind){
+    const el = $(id);
+    el.textContent = msg;
+    el.className = 'status' + (kind ? ' ' + kind : '');
+  }
+  function randomSerialHex(){
+    let hex = forge.util.bytesToHex(forge.random.getBytesSync(16));
+    if (parseInt(hex[0], 16) >= 8) hex = '0' + hex;
+    return hex;
+  }
+  function downloadBlob(url, filename){
+    const a = document.createElement('a'); a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function textBlobUrl(text, type){ return URL.createObjectURL(new Blob([text], { type: type || 'text/plain' })); }
+  function binBlobUrl(byteStr, type){
+    const len = byteStr.length, bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = byteStr.charCodeAt(i) & 0xff;
+    return URL.createObjectURL(new Blob([bytes], { type: type || 'application/octet-stream' }));
+  }
+
+  // manual OpenSSH public-key encoder (avoids depending on forge's ssh submodule)
+  function bnToBytes(bn){
+    let hex = bn.toString(16);
+    if (hex.length % 2) hex = '0' + hex;
+    let bytes = forge.util.hexToBytes(hex);
+    if (bytes.charCodeAt(0) & 0x80) bytes = '\x00' + bytes;
+    return bytes;
+  }
+  function sshStr(byteStr){
+    const len = byteStr.length;
+    return String.fromCharCode((len>>24)&0xff,(len>>16)&0xff,(len>>8)&0xff,len&0xff) + byteStr;
+  }
+  function rsaPubBlob(pub){
+    return sshStr('ssh-rsa') + sshStr(bnToBytes(pub.e)) + sshStr(bnToBytes(pub.n));
+  }
+  function ed25519PubBlob(pub32){
+    return sshStr('ssh-ed25519') + sshStr(pub32);
+  }
+  function pubBlobToOpenSSHLine(keytype, blob, comment){
+    return keytype + ' ' + forge.util.encode64(blob) + (comment ? ' ' + comment : '');
+  }
+  function sha256Fingerprint(blob){
+    const md = forge.md.sha256.create();
+    md.update(blob);
+    return 'SHA256:' + forge.util.encode64(md.digest().getBytes()).replace(/=+$/, '');
+  }
+
+  // ---- real openssh-key-v1 private key builder (verified byte-for-byte against
+  // Python cryptography's OpenSSH serializer for both RSA and Ed25519) ----
+  function opensshPrivSection(privFields, comment){
+    const check = forge.random.getBytesSync(4);
+    let section = check + check + privFields + sshStr(comment || '');
+    const padLen = (8 - (section.length % 8)) % 8;
+    let pad = '';
+    for (let i = 1; i <= padLen; i++) pad += String.fromCharCode(i & 0xff);
+    return section + pad;
+  }
+  function buildOpenSSHPrivateKeyV1(pubBlob, privFields, comment){
+    const privSection = opensshPrivSection(privFields, comment);
+    const body = 'openssh-key-v1\x00' + sshStr('none') + sshStr('none') + sshStr('') +
+      u32(1) + sshStr(pubBlob) + sshStr(privSection);
+    const b64 = forge.util.encode64(body);
+    const wrapped = (b64.match(/.{1,70}/g) || []).join('\n');
+    return '-----BEGIN OPENSSH PRIVATE KEY-----\n' + wrapped + '\n-----END OPENSSH PRIVATE KEY-----\n';
+  }
+  function u32(n){
+    return String.fromCharCode((n>>>24)&0xff,(n>>>16)&0xff,(n>>>8)&0xff,n&0xff);
+  }
+
+  function base64urlToByteString(b64url){
+    let b64 = b64url.replace(/-/g,'+').replace(/_/g,'/');
+    while (b64.length % 4) b64 += '=';
+    return atob(b64);
+  }
+  async function genEd25519(){
+    if (!window.crypto || !crypto.subtle || !crypto.subtle.generateKey) {
+      throw new Error('This browser doesn\'t support WebCrypto Ed25519. Try RSA instead, or update your browser.');
+    }
+    const kp = await crypto.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+    const pubJwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
+    const privJwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    return { pub32: base64urlToByteString(pubJwk.x), seed32: base64urlToByteString(privJwk.d) };
+  }
+
+  function pkcs8PrivatePem(privateKey){
+    const rsaPk = forge.pki.privateKeyToAsn1(privateKey);
+    const pkInfo = forge.pki.wrapRsaPrivateKey(rsaPk);
+    return forge.pki.privateKeyInfoToPem(pkInfo);
+  }
+
+  function genRsaKeys(bits){
+    return new Promise((resolve, reject) => {
+      forge.pki.rsa.generateKeyPair({ bits, workers: 2 }, (err, kp) => err ? reject(err) : resolve(kp));
+    });
+  }
+
+  // ================= SSH =================
+  let sshAlg = 'rsa';
+  $('ssh-alg-rsa').addEventListener('click', () => setSshAlg('rsa'));
+  $('ssh-alg-ed25519').addEventListener('click', () => setSshAlg('ed25519'));
+  function setSshAlg(alg){
+    sshAlg = alg;
+    $('ssh-alg-rsa').classList.toggle('on', alg === 'rsa');
+    $('ssh-alg-ed25519').classList.toggle('on', alg === 'ed25519');
+    $('ssh-bits-field').style.display = alg === 'rsa' ? '' : 'none';
+    $('ssh-ed25519-note').style.display = alg === 'ed25519' ? '' : 'none';
+  }
+
+  $('ssh-gen').addEventListener('click', async () => {
+    const comment = $('ssh-comment').value.trim();
+    const btn = $('ssh-gen'); btn.disabled = true;
+    $('ssh-result').classList.remove('show');
+    try {
+      let pubBlob, privFields, keytype, privFilename, pubFilename;
+
+      if (sshAlg === 'rsa') {
+        const bits = parseInt($('ssh-bits').value, 10);
+        setStatus('ssh-status', `Generating ${bits}-bit RSA keypair…`);
+        await new Promise(r => setTimeout(r, 20));
+        const keys = await genRsaKeys(bits);
+        const pk = keys.privateKey;
+        keytype = 'ssh-rsa';
+        pubBlob = rsaPubBlob(keys.publicKey);
+        privFields = sshStr('ssh-rsa') + sshStr(bnToBytes(pk.n)) + sshStr(bnToBytes(pk.e)) +
+          sshStr(bnToBytes(pk.d)) + sshStr(bnToBytes(pk.qInv)) + sshStr(bnToBytes(pk.p)) + sshStr(bnToBytes(pk.q));
+        privFilename = 'id_rsa'; pubFilename = 'id_rsa.pub';
+      } else {
+        setStatus('ssh-status', 'Generating Ed25519 keypair…');
+        await new Promise(r => setTimeout(r, 20));
+        const { pub32, seed32 } = await genEd25519();
+        keytype = 'ssh-ed25519';
+        pubBlob = ed25519PubBlob(pub32);
+        privFields = sshStr('ssh-ed25519') + sshStr(pub32) + sshStr(seed32 + pub32);
+        privFilename = 'id_ed25519'; pubFilename = 'id_ed25519.pub';
+      }
+
+      const privKeyFile = buildOpenSSHPrivateKeyV1(pubBlob, privFields, comment);
+      const pubKeyLine = pubBlobToOpenSSHLine(keytype, pubBlob, comment);
+      const fp = sha256Fingerprint(pubBlob);
+
+      $('ssh-fp').textContent = fp;
+      $('ssh-dl-priv').href = textBlobUrl(privKeyFile);
+      $('ssh-dl-priv').download = privFilename;
+      $('ssh-dl-pub').href = textBlobUrl(pubKeyLine);
+      $('ssh-dl-pub').download = pubFilename;
+      $('ssh-result').classList.add('show');
+      setStatus('ssh-status', `Done. Downloading ${privFilename} and ${pubFilename}…`, 'ok');
+      downloadBlob($('ssh-dl-priv').href, privFilename);
+      setTimeout(() => downloadBlob($('ssh-dl-pub').href, pubFilename), 200);
+    } catch (e) {
+      console.error(e); setStatus('ssh-status', 'Failed: ' + e.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+
+  // ================= GPG =================
+  $('gpg-gen').addEventListener('click', async () => {
+    const name = $('gpg-name').value.trim();
+    const email = $('gpg-email').value.trim();
+    const bits = parseInt($('gpg-bits').value, 10);
+    const passphrase = $('gpg-pw').value;
+    const btn = $('gpg-gen'); btn.disabled = true;
+    $('gpg-result').classList.remove('show');
+    if (!name || !email){ setStatus('gpg-status', 'Name and email are required — they form the User ID.', 'err'); btn.disabled = false; return; }
+    try {
+      setStatus('gpg-status', `Generating ${bits}-bit RSA GPG keypair… this is the slowest one, give it a moment.`);
+      await new Promise(r => setTimeout(r, 20));
+      const opts = { userIds: [{ name, email }], rsaBits: bits, curve: undefined };
+      if (passphrase) opts.passphrase = passphrase;
+      const key = await openpgp.generateKey(opts);
+      const privArmored = key.privateKeyArmored || key.privateKey;
+      const pubArmored = key.publicKeyArmored || key.publicKey;
+
+      let keyId = '';
+      try {
+        const parsed = await openpgp.key.readArmored(pubArmored);
+        keyId = parsed.keys[0].getKeyId().toHex().toUpperCase();
+      } catch(e){ /* non-fatal */ }
+
+      $('gpg-fp').textContent = keyId || '(see key file)';
+      $('gpg-dl-priv').href = textBlobUrl(privArmored);
+      $('gpg-dl-pub').href = textBlobUrl(pubArmored);
+      $('gpg-result').classList.add('show');
+      setStatus('gpg-status', 'Done. Downloading private-key.asc and public-key.asc…', 'ok');
+      downloadBlob($('gpg-dl-priv').href, 'private-key.asc');
+      setTimeout(() => downloadBlob($('gpg-dl-pub').href, 'public-key.asc'), 200);
+    } catch (e) {
+      console.error(e); setStatus('gpg-status', 'Failed: ' + e.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+
+  // ================= PFX / Code Signing =================
+  $('pfx-gen').addEventListener('click', async () => {
+    const cn = $('pfx-cn').value.trim();
+    const org = $('pfx-org').value.trim();
+    const country = $('pfx-country').value.trim().toUpperCase();
+    const bits = parseInt($('pfx-bits').value, 10);
+    const years = parseInt($('pfx-years').value, 10) || 5;
+    const password = $('pfx-pw').value;
+    const btn = $('pfx-gen'); btn.disabled = true;
+    $('pfx-result').classList.remove('show');
+    if (!cn){ setStatus('pfx-status', 'Common Name is required.', 'err'); btn.disabled = false; return; }
+    if (!password){ setStatus('pfx-status', 'A PFX password is required.', 'err'); btn.disabled = false; return; }
+    try {
+      setStatus('pfx-status', `Generating ${bits}-bit RSA keypair…`);
+      await new Promise(r => setTimeout(r, 20));
+      const keys = await genRsaKeys(bits);
+
+      const cert = forge.pki.createCertificate();
+      cert.publicKey = keys.publicKey;
+      cert.serialNumber = randomSerialHex();
+      const notBefore = new Date(), notAfter = new Date();
+      notAfter.setFullYear(notBefore.getFullYear() + years);
+      cert.validity.notBefore = notBefore; cert.validity.notAfter = notAfter;
+
+      const attrs = [{ name: 'commonName', value: cn }];
+      if (org) attrs.push({ name: 'organizationName', value: org });
+      if (country) attrs.push({ shortName: 'C', value: country });
+      cert.setSubject(attrs); cert.setIssuer(attrs);
+      cert.setExtensions([
+        { name: 'basicConstraints', cA: false },
+        { name: 'keyUsage', digitalSignature: true },
+        { name: 'extKeyUsage', codeSigning: true },
+        { name: 'subjectKeyIdentifier' }
+      ]);
+      cert.sign(keys.privateKey, forge.md.sha256.create());
+
+      setStatus('pfx-status', 'Signed. Packing PKCS#12…');
+      const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], password, { algorithm: '3des', generateLocalKeyId: true, friendlyName: cn });
+      const p12Der = forge.asn1.toDer(p12Asn1).getBytes();
+      const b64 = forge.util.encode64(p12Der);
+
+      $('pfx-subject').textContent = 'CN=' + cn + (org ? ', O=' + org : '') + (country ? ', C=' + country : '');
+      $('pfx-serial').textContent = cert.serialNumber;
+      $('pfx-valid').textContent = notBefore.toISOString().slice(0,10) + ' → ' + notAfter.toISOString().slice(0,10);
+      $('pfx-dl-pfx').href = binBlobUrl(p12Der, 'application/x-pkcs12');
+      $('pfx-dl-b64').href = textBlobUrl(b64);
+      $('pfx-result').classList.add('show');
+      setStatus('pfx-status', 'Done. Downloading cert.pfx and cert.pfx.base64.txt…', 'ok');
+      downloadBlob($('pfx-dl-pfx').href, 'cert.pfx');
+      setTimeout(() => downloadBlob($('pfx-dl-b64').href, 'cert.pfx.base64.txt'), 200);
+    } catch (e) {
+      console.error(e); setStatus('pfx-status', 'Failed: ' + e.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+
+  // ================= TLS/SSL =================
+  let tlsMode = 'self';
+  $('tls-mode-selfsigned').addEventListener('click', () => setTlsMode('self'));
+  $('tls-mode-csr').addEventListener('click', () => setTlsMode('csr'));
+  function setTlsMode(mode){
+    tlsMode = mode;
+    $('tls-mode-selfsigned').classList.toggle('on', mode === 'self');
+    $('tls-mode-csr').classList.toggle('on', mode === 'csr');
+    $('tls-years-field').style.display = mode === 'self' ? '' : 'none';
+  }
+
+  function parseSANs(str){
+    return str.split(',').map(s => s.trim()).filter(Boolean).map(v => {
+      const isIp = /^\d{1,3}(\.\d{1,3}){3}$/.test(v);
+      return isIp ? { type: 7, ip: v } : { type: 2, value: v };
+    });
+  }
+
+  $('tls-gen').addEventListener('click', async () => {
+    const cn = $('tls-cn').value.trim();
+    const sanStr = $('tls-san').value.trim();
+    const org = $('tls-org').value.trim();
+    const country = $('tls-country').value.trim().toUpperCase();
+    const bits = parseInt($('tls-bits').value, 10);
+    const days = parseInt($('tls-days').value, 10) || 825;
+    const btn = $('tls-gen'); btn.disabled = true;
+    $('tls-result').classList.remove('show');
+    if (!cn){ setStatus('tls-status', 'Common Name / domain is required.', 'err'); btn.disabled = false; return; }
+    try {
+      setStatus('tls-status', `Generating ${bits}-bit RSA keypair…`);
+      await new Promise(r => setTimeout(r, 20));
+      const keys = await genRsaKeys(bits);
+      const attrs = [{ name: 'commonName', value: cn }];
+      if (org) attrs.push({ name: 'organizationName', value: org });
+      if (country) attrs.push({ shortName: 'C', value: country });
+      const sans = parseSANs(sanStr);
+      const privPem = pkcs8PrivatePem(keys.privateKey);
+
+      if (tlsMode === 'self') {
+        const cert = forge.pki.createCertificate();
+        cert.publicKey = keys.publicKey;
+        cert.serialNumber = randomSerialHex();
+        const notBefore = new Date(), notAfter = new Date();
+        notAfter.setDate(notBefore.getDate() + days);
+        cert.validity.notBefore = notBefore; cert.validity.notAfter = notAfter;
+        cert.setSubject(attrs); cert.setIssuer(attrs);
+        const exts = [
+          { name: 'basicConstraints', cA: false },
+          { name: 'keyUsage', digitalSignature: true, keyEncipherment: true },
+          { name: 'extKeyUsage', serverAuth: true, clientAuth: true }
+        ];
+        if (sans.length) exts.push({ name: 'subjectAltName', altNames: sans });
+        cert.setExtensions(exts);
+        cert.sign(keys.privateKey, forge.md.sha256.create());
+        const certPem = forge.pki.certificateToPem(cert);
+
+        $('tls-result-tag').textContent = 'Self-signed certificate issued';
+        $('tls-dl-list').innerHTML =
+          '<dt>Subject</dt><dd>CN=' + cn + '</dd>' +
+          '<dt>SANs</dt><dd>' + (sans.length ? sans.map(s=>s.value||s.ip).join(', ') : '(none — browsers may warn)') + '</dd>' +
+          '<dt>Valid</dt><dd>' + notBefore.toISOString().slice(0,10) + ' → ' + notAfter.toISOString().slice(0,10) + '</dd>';
+        $('tls-downloads').innerHTML =
+          '<a class="dl-btn" id="tls-dl-crt" download="server.crt">↓ server.crt</a>' +
+          '<a class="dl-btn" id="tls-dl-key" download="server.key">↓ server.key</a>';
+        $('tls-dl-crt').href = textBlobUrl(certPem);
+        $('tls-dl-key').href = textBlobUrl(privPem);
+        $('tls-platform-note').innerHTML = 'nginx: <code>ssl_certificate server.crt; ssl_certificate_key server.key;</code>. Node/Express: <code>https.createServer({cert, key}, app)</code>. Browsers will still warn on first visit until you trust the cert locally — that\'s expected for self-signed.';
+        $('tls-result').classList.add('show');
+        setStatus('tls-status', 'Done. Downloading server.crt and server.key…', 'ok');
+        downloadBlob($('tls-dl-crt').href, 'server.crt');
+        setTimeout(() => downloadBlob($('tls-dl-key').href, 'server.key'), 200);
+      } else {
+        const csr = forge.pki.createCertificationRequest();
+        csr.publicKey = keys.publicKey;
+        csr.setSubject(attrs);
+        if (sans.length) csr.setAttributes([{ name: 'extensionRequest', extensions: [{ name: 'subjectAltName', altNames: sans }] }]);
+        csr.sign(keys.privateKey, forge.md.sha256.create());
+        const csrPem = forge.pki.certificationRequestToPem(csr);
+
+        $('tls-result-tag').textContent = 'CSR generated';
+        $('tls-dl-list').innerHTML =
+          '<dt>Subject</dt><dd>CN=' + cn + '</dd>' +
+          '<dt>SANs</dt><dd>' + (sans.length ? sans.map(s=>s.value||s.ip).join(', ') : '(none)') + '</dd>';
+        $('tls-downloads').innerHTML =
+          '<a class="dl-btn" id="tls-dl-csr" download="request.csr">↓ request.csr</a>' +
+          '<a class="dl-btn" id="tls-dl-key" download="private.key">↓ private.key</a>';
+        $('tls-dl-csr').href = textBlobUrl(csrPem);
+        $('tls-dl-key').href = textBlobUrl(privPem);
+        $('tls-platform-note').innerHTML = 'Submit <code>request.csr</code> to your CA (Let\'s Encrypt, DigiCert, etc.) — keep <code>private.key</code> yourself, it never gets sent anywhere. The CA returns a trusted <code>.crt</code>/<code>.pem</code> that you pair with this same private key.';
+        $('tls-result').classList.add('show');
+        setStatus('tls-status', 'Done. Downloading request.csr and private.key…', 'ok');
+        downloadBlob($('tls-dl-csr').href, 'request.csr');
+        setTimeout(() => downloadBlob($('tls-dl-key').href, 'private.key'), 200);
+      }
+    } catch (e) {
+      console.error(e); setStatus('tls-status', 'Failed: ' + e.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+
+  // ================= JWT =================
+  $('jwt-gen').addEventListener('click', async () => {
+    const bits = parseInt($('jwt-bits').value, 10);
+    const btn = $('jwt-gen'); btn.disabled = true;
+    $('jwt-result').classList.remove('show');
+    try {
+      setStatus('jwt-status', `Generating ${bits}-bit RSA keypair…`);
+      await new Promise(r => setTimeout(r, 20));
+      const keys = await genRsaKeys(bits);
+      const privPem = pkcs8PrivatePem(keys.privateKey);
+      const pubPem = forge.pki.publicKeyToPem(keys.publicKey);
+
+      $('jwt-dl-priv').href = textBlobUrl(privPem);
+      $('jwt-dl-pub').href = textBlobUrl(pubPem);
+      $('jwt-result').classList.add('show');
+      setStatus('jwt-status', 'Done. Downloading private.pem and public.pem…', 'ok');
+      downloadBlob($('jwt-dl-priv').href, 'private.pem');
+      setTimeout(() => downloadBlob($('jwt-dl-pub').href, 'public.pem'), 200);
+    } catch (e) {
+      console.error(e); setStatus('jwt-status', 'Failed: ' + e.message, 'err');
+    } finally { btn.disabled = false; }
+  });
+
+  // Register the service worker so the app shell and the CDN crypto
+  // libraries are cached after first load (enables offline use and installability).
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW registration failed:', e));
+    });
+  }
+})();
+</script>
+</body>
+</html>
